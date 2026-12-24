@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<script>window.addEventListener("error",function(e){document.title="ERR: "+e.message+" @"+e.lineno;});</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<title>نموذج أولي · مشي في الدور · E5</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0a0b0d;color:#f2ece1;
+    font:15px/1.5 "Inter","Helvetica Neue",Arial,sans-serif}
+  canvas{display:block}
+  .hud{position:fixed;inset:auto 0 0 0;padding:14px 18px 18px;pointer-events:none;
+    background:linear-gradient(to top,rgba(6,8,10,.9),rgba(6,8,10,0))}
+  .hud b{font-weight:600}
+  .hud .line{font-size:12.5px;color:#a9a29a;margin-top:3px}
+  .badge{position:fixed;top:14px;right:18px;font-size:12px;color:#a9a29a;letter-spacing:.03em;
+    background:rgba(8,11,14,.6);padding:6px 10px;border-radius:8px;pointer-events:none}
+  .start{position:fixed;inset:0;display:grid;place-items:center;background:rgba(6,8,10,.82);
+    text-align:center;padding:24px;z-index:9}
+  .start div{max-width:420px}
+  .start h1{margin:0 0 8px;font-size:20px;font-weight:600}
+  .start p{margin:0 0 16px;font-size:13.5px;color:#a9a29a;line-height:1.6}
+  .start button{font:inherit;font-weight:600;color:#0a0b0d;background:#d99a3c;border:0;
+    padding:12px 22px;border-radius:10px;cursor:pointer}
+  #stick{position:fixed;left:22px;bottom:96px;width:118px;height:118px;border-radius:50%;
+    background:rgba(242,236,225,.10);border:1px solid rgba(242,236,225,.22);z-index:6;
+    touch-action:none;display:none}
+  #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;
+    border-radius:50%;background:rgba(217,154,60,.85);display:block;transition:transform .04s linear}
+  #dbg{position:fixed;left:18px;top:64px;font:12px/1.4 monospace;color:#9ee29e;z-index:8;white-space:pre}
+  .mode{position:fixed;left:18px;bottom:86px;font:inherit;font-size:13px;font-weight:600;
+    color:#0a0b0d;background:#d99a3c;border:0;padding:10px 16px;border-radius:9px;cursor:pointer;z-index:5}
+  .proto{position:fixed;top:14px;left:18px;font-size:12px;color:#d9b779;background:rgba(8,11,14,.6);padding:6px 10px;border-radius:8px;pointer-events:none;border:1px solid rgba(217,183,121,.35);z-index:7}
+  .cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;
+    border-radius:50%;background:rgba(242,236,225,.6);pointer-events:none}
+</style>
+</head>
+<body>
+<div class="proto">نموذج أولي · صفحة تجربة، ليست وحدة معروضة</div>
+<div class="badge">E5 · بلوك E2-F1 · الدور النموذجي</div>
+<button id="mode" class="mode">امشِ في الوحدة</button>
+<div class="cross"></div>
+<div id="stick"><i></i></div>
+<div id="dbg"></div>
+<div class="hud">
+  <b>التوزيع على الدور تمثيلي، والوحدات والمقاسات من البروشور.</b>
+  <div class="line">WASD أو الأسهم للمشي · حرك المؤشر للنظر · الشاشة للمس: اسحب للنظر</div>
+  <div class="line" id="aerialbar">اضغط على وحدة لتدخلها · الوحدات أعلاه للاختيار</div>
+</div>
+<div class="start" id="start"><div>
+  <h1>الدور النموذجي</h1>
+  <p>امشِ في الممر، ثم ادخل الوحدة. التوزيع تمثيلي؛ الوحدات والمقاسات من البروشور.</p>
+  <button id="go">ابدأ المشي</button>
+</div></div>
+<script src="three.min.js"></script>
+<script>
+const EYE = 1.60, SPEED = 3.2, RADIUS = 0.30;
+let aerial = true;
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = false;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0b0d);
+scene.fog = new THREE.Fog(0x0a0b0d, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.05, 200);
+
+scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x2a241c, 0.55));
+const lamp = new THREE.DirectionalLight(0xffe6c4, 0.55); lamp.position.set(-8, 14, 6); scene.add(lamp);
+const lamp2 = new THREE.DirectionalLight(0xbfd4ea, 0.28); lamp2.position.set(10, 9, -8); scene.add(lamp2);
+
+// ---------- the plate, as a stated representation ----------
+// corridor runs along x; units hang off its south side; the core sits north of it.
+const CORRIDOR = {x0:-20, x1:20, z0:-1.20, z1:1.20};
+const CORE = {x0:-3.2, x1:3.2, z0:1.20, z1:7.60};
+
+const walkRects = [ {...CORRIDOR, kind:'corridor'} ];
+const unitMeshes = [];
+let chosenType = null;
+
+function placeUnit(type, rects, cx, topZ){
+  // rects are centred on their own bbox; translate so the unit's north edge sits at topZ
+  let minZ = Math.min(...rects.map(r=>r.z0)), maxZ = Math.max(...rects.map(r=>r.z1));
+  let minX = Math.min(...rects.map(r=>r.x0)), maxX = Math.max(...rects.map(r=>r.x1));
+  const w = maxX-minX;
+  const out = rects.map(r=>({
+    x0: r.x0 - (minX+maxX)/2 + cx,
+    x1: r.x1 - (minX+maxX)/2 + cx,
+    z0: r.z0 - minZ + topZ,
+    z1: r.z1 - minZ + topZ,
+    kind: type
+  }));
+  return {rects: out, width: w, depth: maxZ-minZ};
+}
+
+const UNITS = [
+  {type:'3bs', label:'3 BED STANDARD · 166 م²', cx:-9.5, rects: []},
+  {type:'3be', label:'3 BED EXECUTIVE · 181.5 م²', cx: 9.5, rects: []}
+];
+
+const DATA = {"3bs": [{"x0": -4.39, "x1": 3.43, "z0": -6.59, "z1": -4.83}, {"x0": -8.43, "x1": 3.43, "z0": -4.83, "z1": -4.39}, {"x0": -8.43, "x1": 8.43, "z0": -4.39, "z1": 3.16}, {"x0": -8.43, "x1": -5.01, "z0": 3.16, "z1": 3.51}, {"x0": 5.62, "x1": 8.52, "z0": 3.16, "z1": 5.36}, {"x0": -1.49, "x1": 1.85, "z0": 3.16, "z1": 6.68}], "3be": [{"x0": -8.29, "x1": -8.08, "z0": -7.24, "z1": -7.13}, {"x0": -3.25, "x1": -2.83, "z0": -7.24, "z1": -7.13}, {"x0": -8.39, "x1": -2.83, "z0": -7.13, "z1": -5.56}, {"x0": -8.39, "x1": 4.62, "z0": -5.56, "z1": -4.2}, {"x0": -8.39, "x1": 8.5, "z0": -4.2, "z1": 3.78}, {"x0": 5.14, "x1": 8.5, "z0": 3.78, "z1": 4.93}, {"x0": -8.39, "x1": -5.35, "z0": 3.78, "z1": 6.08}, {"x0": -1.68, "x1": 1.05, "z0": 3.78, "z1": 7.34}]};
+UNITS[0].rects = DATA['3bs'];
+UNITS[1].rects = DATA['3be'];
+
+const mats = {
+  corridor: new THREE.MeshStandardMaterial({color:0xcfc7b8, roughness:.95}),
+  '3bs':    new THREE.MeshStandardMaterial({color:0xd9c9a8, roughness:.9}),
+  '3be':    new THREE.MeshStandardMaterial({color:0xcbb894, roughness:.9}),
+  wall:     new THREE.MeshStandardMaterial({color:0xf1e9db, roughness:.95}),
+  core:     new THREE.MeshStandardMaterial({color:0x8e8a83, roughness:.95}),
+  ceiling:  new THREE.MeshStandardMaterial({color:0xf7f3ec, roughness:1})
+};
+
+const ceilMeshes=[];
+function slab(r, y, mat, h=0.06){
+  const g = new THREE.BoxGeometry(r.x1-r.x0, h, r.z1-r.z0);
+  const m = new THREE.Mesh(g, mat);
+  m.position.set((r.x0+r.x1)/2, y, (r.z0+r.z1)/2);
+  scene.add(m);
+  if(mat === mats.ceiling) ceilMeshes.push(m);
+  return m;
+}
+const wallMeshes=[];
+function wallBox(x0,x1,z0,z1,y0,y1){
+  const g = new THREE.BoxGeometry(Math.max(0.06,x1-x0), y1-y0, Math.max(0.06,z1-z0));
+  const m = new THREE.Mesh(g, mats.wall);
+  m.position.set((x0+x1)/2, (y0+y1)/2, (z0+z1)/2);
+  scene.add(m);
+  wallMeshes.push(m);
+  return m;
+}
+
+let built = false;
+function build(){
+  if(built) return; built = true;
+  const H = 2.80, T = 0.16;
+
+  // corridor floor + ceiling
+  slab(CORRIDOR, 0, mats.corridor);
+  slab({x0:CORRIDOR.x0, x1:CORRIDOR.x1, z0:CORRIDOR.z0-0.6, z1:CORRIDOR.z1+0.6}, H, mats.ceiling, 0.08);
+
+  // core: a solid volume, no label, no lift claim
+  slab(CORE, 0, mats.core);
+  slab({x0:CORE.x0, x1:CORE.x1, z0:CORE.z0, z1:CORE.z1}, H, mats.core, 0.08);
+  wallBox(CORE.x0, CORE.x1, CORE.z1-T, CORE.z1, 0, H);
+  wallBox(CORE.x0, CORE.x0+T, CORE.z0, CORE.z1, 0, H);
+  wallBox(CORE.x1-T, CORE.x1, CORE.z0, CORE.z1, 0, H);
+  // core's corridor face, with an opening in the middle
+  wallBox(CORE.x0, -1.1, CORE.z0, CORE.z0+T, 0, H);
+  wallBox(1.1, CORE.x1, CORE.z0, CORE.z0+T, 0, H);
+  walkRects.push({x0:CORE.x0, x1:CORE.x1, z0:CORE.z0, z1:CORE.z1, kind:'core-void'});
+
+  // corridor north wall, except where the core opening is
+  wallBox(CORRIDOR.x0, -1.1, CORRIDOR.z1, CORRIDOR.z1+T, 0, H);
+  wallBox(1.1, CORRIDOR.x1, CORRIDOR.z1, CORRIDOR.z1+T, 0, H);
+
+  // units
+  UNITS.forEach(u=>{
+    const placed = placeUnit(u.type, u.rects, u.cx, CORRIDOR.z0);
+    placed.rects.forEach(r=>{
+      const m = slab(r, 0.001, mats[u.type]);
+      m.userData = {type:u.type};
+      unitMeshes.push(m);
+      walkRects.push(r);
+    });
+    const bb = {
+      x0: Math.min(...placed.rects.map(r=>r.x0)), x1: Math.max(...placed.rects.map(r=>r.x1)),
+      z0: Math.min(...placed.rects.map(r=>r.z0)), z1: Math.max(...placed.rects.map(r=>r.z1))
+    };
+    // ceiling over the unit
+    slab(bb, H, mats.ceiling, 0.08);
+    // shell walls on the bbox, with the door gap on the corridor side
+    const doorC = u.cx, doorW = 1.1;
+    wallBox(bb.x0, bb.x0+T, bb.z0, bb.z1, 0, H);
+    wallBox(bb.x1-T, bb.x1, bb.z0, bb.z1, 0, H);
+    wallBox(bb.x0, bb.x1, bb.z1-T, bb.z1, 0, H);
+    wallBox(bb.x0, doorC-doorW/2, bb.z0, bb.z0+T, 0, H);
+    wallBox(doorC+doorW/2, bb.x1, bb.z0, bb.z0+T, 0, H);
+    // door frame
+    const fm = new THREE.MeshStandardMaterial({color:0x6b4f2f, roughness:.7});
+    const frameG = new THREE.BoxGeometry(doorW+0.12, 2.20, 0.20);
+    const frame = new THREE.Mesh(frameG, fm);
+    frame.position.set(doorC, 1.10, bb.z0+T/2);
+    scene.add(frame);
+    // bridge the doorway into the corridor so the walker can pass
+    walkRects.push({x0:doorC-doorW/2, x1:doorC+doorW/2, z0:CORRIDOR.z0-0.20, z1:CORRIDOR.z0+0.20, kind:'door'});
+  });
+
+  // south wall of the corridor, with both doorways
+  const doors = UNITS.map(u=>u.cx);
+  let cursor = CORRIDOR.x0;
+  doors.forEach(cx=>{
+    wallBox(cursor, cx-0.55, CORRIDOR.z0-T, CORRIDOR.z0, 0, H);
+    cursor = cx+0.55;
+  });
+  wallBox(cursor, CORRIDOR.x1, CORRIDOR.z0-T, CORRIDOR.z0, 0, H);
+}
+
+// ---------- walking ----------
+function inside(x, z){
+  for(const r of walkRects){
+    if(r.kind==='core-void') continue;
+    if(x >= r.x0+RADIUS && x <= r.x1-RADIUS && z >= r.z0+RADIUS && z <= r.z1-RADIUS) return true;
+  }
+  // doorway bridges are narrow: allow them without the full radius margin
+  for(const r of walkRects){
+    if(r.kind!=='door') continue;
+    if(x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
+  }
+  return false;
+}
+
+const pos = new THREE.Vector3(0, EYE, 0);
+let yaw = 0, pitch = 0;
+const keys = {};
+addEventListener('keydown', e=>{ keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+
+let dragging=false, lastX=0, lastY=0;
+const stick = {x:0, y:0};           // -1..1, y forward
+const stickEl = document.getElementById('stick');
+const knobEl = stickEl.querySelector('i');
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if(isTouch) stickEl.style.display = 'block';
+
+function stickStart(e){
+  stickActive = true; stickId = e.pointerId; stickMove(e); e.preventDefault();
+}
+let stickActive = false, stickId = null;
+function stickMove(e){
+  const r = stickEl.getBoundingClientRect();
+  const cx = r.left + r.width/2, cy = r.top + r.height/2;
+  let dx = (e.clientX - cx) / (r.width/2), dy = (e.clientY - cy) / (r.height/2);
+  const len = Math.hypot(dx,dy);
+  if(len > 1){ dx /= len; dy /= len; }
+  stick.x = dx; stick.y = -dy;
+  knobEl.style.transform = `translate(${dx*30}px,${dy*30}px)`;
+}
+function stickEnd(){ stickActive = false; stickId = null; stick.x = 0; stick.y = 0; knobEl.style.transform = 'translate(0,0)'; }
+stickEl.addEventListener('pointerdown', e=>{ stickEl.setPointerCapture(e.pointerId); stickStart(e); });
+stickEl.addEventListener('pointermove', e=>{ if(stickActive && e.pointerId===stickId) stickMove(e); });
+stickEl.addEventListener('pointerup', stickEnd);
+stickEl.addEventListener('pointercancel', stickEnd);
+addEventListener('pointerdown', e=>{
+  if(!isTouch) return;
+  const r = stickEl.getBoundingClientRect();
+  const inStick = e.clientX < r.right + 40 && e.clientY > r.top - 40;
+  if(!inStick){ dragging = true; lastX = e.clientX; lastY = e.clientY; }
+}, true);
+renderer.domElement.addEventListener('pointerdown', e=>{ dragging=true; lastX=e.clientX; lastY=e.clientY; });
+addEventListener('pointerup', ()=>dragging=false);
+addEventListener('pointermove', e=>{
+  if(!dragging) return;
+  yaw -= (e.clientX-lastX)*0.004;
+  pitch = Math.max(-1.2, Math.min(1.2, pitch - (e.clientY-lastY)*0.004));
+  lastX=e.clientX; lastY=e.clientY;
+});
+
+document.getElementById('go').addEventListener('click', ()=>{
+  document.getElementById('start').style.display='none';
+  renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
+});
+addEventListener('mousemove', e=>{
+  if(document.pointerLockElement === renderer.domElement){
+    yaw -= e.movementX*0.0022;
+    pitch = Math.max(-1.2, Math.min(1.2, pitch - e.movementY*0.0022));
+  }
+});
+
+const clock = new THREE.Clock();
+function tick(){
+  const dt = Math.min(0.05, clock.getDelta());
+  let f = 0, s = 0;
+  if(keys['w']||keys['arrowup']) f += 1;
+  if(keys['s']||keys['arrowdown']) f -= 1;
+  if(keys['a']||keys['arrowleft']) s -= 1;
+  if(keys['d']||keys['arrowright']) s += 1;
+  if(Math.abs(stick.x) > 0.12 || Math.abs(stick.y) > 0.12){
+    f += stick.y; s += stick.x;
+  }
+  if(f||s){
+    const len = Math.hypot(f,s) || 1;
+    const dx = (Math.sin(yaw)*-f + Math.cos(yaw)*s) / len * SPEED * dt;
+    const dz = (Math.cos(yaw)*-f - Math.sin(yaw)*s) / len * SPEED * dt;
+    if(inside(pos.x+dx, pos.z+dz)) { pos.x += dx; pos.z += dz; }
+    else if(inside(pos.x+dx, pos.z)) { pos.x += dx; }
+    else if(inside(pos.x, pos.z+dz)) { pos.z += dz; }
+  }
+  if(!aerial){
+    camera.position.copy(pos);
+    camera.rotation.set(0,0,0);
+    camera.rotateY(yaw);
+    camera.rotateX(pitch);
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+window.__setView = (x,z,y2,p2)=>{ pos.x=x; pos.z=z; yaw=y2; pitch=p2; };
+/* build moved to the end of the script */
+
+// ---------- aerial plate view (stage two) ----------
+const AERIAL_POS = new THREE.Vector3(0, 26, 17);
+const AERIAL_TARGET = new THREE.Vector3(0, 0, 0.5);
+const pickMat = new THREE.MeshStandardMaterial({color:0xd99a3c, roughness:.8, emissive:0x6b3f10, emissiveIntensity:.5});
+
+function setAerial(on){
+  aerial = on;
+  wallMeshes.forEach(m=>m.visible = !on);
+  ceilMeshes.forEach(m=>m.visible = !on);
+  const mb = document.getElementById('mode'); if(mb) mb.textContent = on ? 'امشِ في الوحدة' : 'منظر عام للدور';
+  if(on){
+    camera.position.copy(AERIAL_POS);
+    camera.lookAt(AERIAL_TARGET);
+  } else {
+    camera.position.copy(pos);
+    camera.rotation.set(0,0,0); camera.rotateY(yaw); camera.rotateX(pitch);
+  }
+  const ab = document.getElementById('aerialbar'); if(ab) ab.style.display = on ? 'block' : 'none';
+}
+function highlight(type){
+  chosenType = type;
+  unitMeshes.forEach(m=>{ m.material = (m.userData.type===type) ? pickMat : mats[m.userData.type]; });
+}
+function dropIn(type){
+  const rs = walkRects.filter(r=>r.kind===type);
+  if(!rs.length) return;
+  const cx = (Math.min(...rs.map(r=>r.x0)) + Math.max(...rs.map(r=>r.x1)))/2;
+  const cz = (Math.min(...rs.map(r=>r.z0)) + Math.max(...rs.map(r=>r.z1)))/2;
+  pos.set(cx, EYE, cz);
+  yaw = Math.PI; pitch = -0.02;
+  setAerial(false);
+}
+const ray = new THREE.Raycaster();
+renderer.domElement.addEventListener('click', ev=>{
+  if(!aerial) return;
+  const ndc = new THREE.Vector2((ev.clientX/innerWidth)*2-1, -(ev.clientY/innerHeight)*2+1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(unitMeshes, false)[0];
+  if(hit){ highlight(hit.object.userData.type); dropIn(hit.object.userData.type); }
+});
+const mb2 = document.getElementById('mode'); if(mb2) mb2.addEventListener('click', ()=>{ setAerial(!aerial); });
+setAerial(true);
+const QS = new URLSearchParams(location.search);
+if(QS.get('selftest')){
+  document.getElementById('start').style.display='none';
+  document.getElementById('stick').style.display='block';
+  setAerial(false);
+  pos.set(-4.2, EYE, 0.35); yaw = Math.PI/2; pitch = -0.02;
+  const dbg = document.getElementById('dbg');
+  const start = {x:pos.x, z:pos.z};
+  // push forward into the unit wall, then into the core, then along the corridor
+  const script = [[0,-1,1200],[0,1,1200],[1,0,900],[-1,0,900]];
+  let i = 0;
+  const step = ()=>{
+    if(i >= script.length){
+      stick.x = 0; stick.y = 0;
+      dbg.textContent = `from ${start.x.toFixed(2)},${start.z.toFixed(2)}\n` +
+        `to   ${pos.x.toFixed(2)},${pos.z.toFixed(2)}\n` +
+        `inside=${inside(pos.x,pos.z)}`;
+      return;
+    }
+    stick.x = script[i][0]; stick.y = script[i][1];
+    i++;
+    setTimeout(step, script[i-1][2]);
+  };
+  setTimeout(step, 300);
+}
+if(QS.get('shot')){
+  document.getElementById('start').style.display='none';
+  pos.set(-4.2, EYE, 0.35); yaw = Math.PI/2; pitch = -0.04;
+  setAerial(QS.get('shot')==='aerial');
+}
+
+
+// ---- selftest: touch stick drives the same movement vector, with the same clamp
+try{
+  const Q2 = new URLSearchParams(location.search);
+  const dbg = document.getElementById('dbg');
+  if(Q2.get('selftest')){
+    document.getElementById('start').style.display='none';
+    document.getElementById('stick').style.display='block';
+    setAerial(false);
+    pos.set(-4.2, EYE, 0.35); yaw = Math.PI/2; pitch = -0.02;
+    const start = {x:pos.x, z:pos.z};
+    const seq = [[0,-1,1200],[0,1,1200],[1,0,900],[-1,0,900],[0,-1,3000]];
+    let i=0;
+    const step = ()=>{
+      if(i>=seq.length){
+        stick.x=0; stick.y=0;
+        dbg.textContent = 'from '+start.x.toFixed(2)+','+start.z.toFixed(2)
+          +' to '+pos.x.toFixed(2)+','+pos.z.toFixed(2)
+          +' inside='+inside(pos.x,pos.z);
+        return;
+      }
+      stick.x=seq[i][0]; stick.y=seq[i][1];
+      const wait=seq[i][2]; i++;
+      setTimeout(step, wait);
+    };
+    setTimeout(step, 250);
+  }
+}catch(err){
+  const d=document.getElementById('dbg'); if(d) d.textContent='ERR '+err.message;
+}
+try{ build(); document.title='plate ready'; }catch(e){ document.title='BUILD FAIL '+e.message; }
+</script>
+</body>
+</html>
